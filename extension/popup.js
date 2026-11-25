@@ -1304,19 +1304,18 @@ function renderArticleSummary(summary, fallbackEntry) {
     ? summary.title
     : normalizeArticleTitle(fallbackEntry.title);
   document.getElementById("articleSummaryTitle").textContent = title;
-  body.innerHTML = "";
+  const content = document.createElement("div");
+  content.className = "articleSummaryText";
 
-  if (summary && summary.extract_html) {
-    const paragraph = document.createElement("p");
-    paragraph.className = "articleSummaryText";
-    paragraph.innerHTML = summary.extract_html;
-    body.appendChild(paragraph);
-  } else {
-    const empty = document.createElement("p");
-    empty.className = "articleSummaryText";
-    empty.textContent = msg("noSummary");
-    body.appendChild(empty);
+  if (summary?.extract_html && typeof content.setHTML === "function") {
+    content.setHTML(summary.extract_html, {
+      sanitizer: { elements: ["p", "br", "b", "strong", "i", "em"], attributes: [] }
+    });
   }
+  if (!content.textContent.trim()) {
+    content.textContent = summary?.extract || msg("noSummary");
+  }
+  body.replaceChildren(content);
 }
 
 function handleArticleSummarySelection(entry) {
