@@ -960,13 +960,6 @@ function handleAddPageToListResult(tab, url, res, list) {
   return showAddToListFailureMessage(url, res);
 }
 
-function getDeleteEntryPostBody(entryId, token) {
-  return objToQueryString({
-    entry: encodeURIComponent(entryId),
-    token: encodeURIComponent(token)
-  });
-}
-
 function getCreateListPostBody(name, description, token) {
   return objToQueryString({
     name: encodeURIComponent(name),
@@ -991,20 +984,17 @@ function getUpdateListPostBody(listId, name, description, token) {
   });
 }
 
-function getDeleteEntryPostOptions(entryId, token) {
-  return {
+async function deleteEntry(url, entryParams, token) {
+  const requestUrl = readingListDeleteEntryUrlForOrigin(url.origin);
+  const response = await fetch(requestUrl, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded; charset=UTF-8" },
     credentials: "include",
-    body: getDeleteEntryPostBody(entryId, token)
-  };
-}
-
-function deleteEntry(url, entryId, token) {
-  return fetch(
-    readingListDeleteEntryUrlForOrigin(url.origin),
-    getDeleteEntryPostOptions(entryId, token)
-  ).then(res => res.json());
+    body: new URLSearchParams({ ...entryParams, token })
+  });
+  const result = await parseReadingListsApiResponse(response, requestUrl);
+  if (result.error) throw result.error;
+  return result;
 }
 
 function createReadingList(url, token, name, description) {
@@ -1344,23 +1334,6 @@ function handleArticleSummarySelection(entry) {
     });
 }
 
-function findMatchingEntryId(url, listId, title) {
-  const normalizedTitle = normalizeEntryTitle(title);
-  const project = getProjectOrigin(url);
-  return getAllReadingListEntries(url, listId).then(entries => {
-    const matchingEntry = entries.find(entry => {
-      return (
-        entry.project === project &&
-        normalizeEntryTitle(entry.title) === normalizedTitle
-      );
-    });
-    if (!matchingEntry || typeof matchingEntry.id === "undefined") {
-      throw new Error(msg("pageNotSaved"));
-    }
-    return matchingEntry.id;
-  });
-}
-
 function addEntryToList(url, listId, token, entry) {
   return fetch(
     readingListCreateEntryUrlForOrigin(url.origin),
@@ -1374,16 +1347,13 @@ function addEntryToList(url, listId, token, entry) {
 }
 
 function removeEntryFromList(url, token, entry, list) {
-  return deleteEntry(url, entry.id, token).then(res => {
-    if (res && res.error) {
-      throw res.error;
-    }
+  return deleteEntry(url, { entry: entry.id }, token).then(() => {
     currentListEntries = currentListEntries.filter(
       currentEntry => currentEntry.id !== entry.id
     );
     updateListSize(list.id, -1);
     renderReadingListEntries(getFilteredListEntries());
-    return refreshSavedListStatuses().then(() => res);
+    return refreshSavedListStatuses();
   });
 }
 
@@ -1621,30 +1591,14 @@ function exportCurrentReadingList() {
   return startReadingListsExport([currentViewedList], `${sanitizeExportFilename(currentViewedList.name)} (Wikipedia reading lists).json`);
 }
 
-function handleRemovePageFromListResult(tab, url, res, list) {
-  if (!res || !res.error) {
-    setSavedRowUiState(list.id, false);
-    return showListEntrySuccessMessage(
-      tab,
-      list,
-      MESSAGE_KEYS.removeSuccess
-    );
-  }
-  return showAddToListFailureMessage(url, res.error || res);
-}
-
-function removePageFromList(tab, url, listId, token, list) {
-  return getCanonicalPageTitle(tab)
-    .then(title =>
-      findMatchingEntryId(url, listId, title).then(entryId =>
-        fetch(
-          readingListDeleteEntryUrlForOrigin(url.origin),
-          getDeleteEntryPostOptions(entryId, token)
-        )
-      )
-    )
-    .then(res => res.json())
-    .then(res => handleRemovePageFromListResult(tab, url, res, list));
+async function removePageFromList(tab, url, token, list) {
+  const title = await getCanonicalPageTitle(tab);
+  // Omitting the list would remove this article from every list.
+  if (!/^[1-9]\d*$/.test(String(list.id))) throw new Error(msg("pageNotSaved"));
+  await deleteEntry(url, { list: list.id, project: getProjectOrigin(url), title }, token);
+  updateListSize(list.id, -1);
+  setSavedRowUiState(list.id, false);
+  renderEntrySuccess(MESSAGE_KEYS.removeSuccess, title, list);
 }
 
 function getCanonicalPageTitle(tab) {
@@ -1696,7 +1650,6 @@ function handleSavedListRemoval(list) {
   return removePageFromList(
     listSelectionContext.tab,
     listSelectionContext.url,
-    list.id,
     listSelectionContext.token,
     list
   )

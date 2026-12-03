@@ -17,7 +17,8 @@ function popupFunctions(names, globals = {}) {
   const definitions = names.map(name => {
     const start = source.indexOf(`function ${name}(`);
     assert.notEqual(start, -1);
-    return source.slice(start, source.indexOf("\n}", start) + 2);
+    const lineStart = source.lastIndexOf("\n", start) + 1;
+    return source.slice(lineStart, source.indexOf("\n}", start) + 2);
   });
   return require("node:vm").runInNewContext(
     definitions.join("\n") + `\n({${names.join(",")}})`, globals
@@ -34,6 +35,70 @@ test("delete confirmation leaves quotation marks to the catalog", () => {
   });
   handleReadingListDeletion({ name: 'Rejser "2026"' });
   assert.equal(prompt, 'Vil du slette listen »Rejser "2026"«?');
+});
+
+test("default list bookmark removes only the selected article without listing entries", async () => {
+  const calls = [];
+  const changes = [];
+  let response = { deleteentry: { result: "Success" } };
+  const { removePageFromList } = popupFunctions([
+    "readingListDeleteEntryUrlForOrigin", "parseReadingListsApiResponse", "deleteEntry",
+    "mobileToCanonicalHost", "getProjectOrigin", "removePageFromList"
+  ], {
+    URL, URLSearchParams,
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      return { status: 200, text: async () => JSON.stringify(response) };
+    },
+    getCanonicalPageTitle: async () => "100%_&_more",
+    updateListSize: (...args) => changes.push(args),
+    setSavedRowUiState: (...args) => changes.push(args),
+    renderEntrySuccess: (...args) => changes.push(args),
+    MESSAGE_KEYS: { removeSuccess: "removeSuccess" },
+    msg: key => key
+  });
+  const url = new URL("https://en.m.wikipedia.org/wiki/Example");
+  const list = { id: 42, default: true };
+  const token = "token+\\";
+  await removePageFromList({}, url, token, list);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://en.m.wikipedia.org/w/api.php?action=readinglists&command=deleteentry&format=json");
+  assert.equal(calls[0].options.method, "POST");
+  assert.equal(calls[0].options.credentials, "include");
+  assert.deepEqual(Object.fromEntries(calls[0].options.body), {
+    list: "42", project: "https://en.wikipedia.org", title: "100%_&_more", token
+  });
+  assert.deepEqual(changes, [[42, -1], [42, false], ["removeSuccess", "100%_&_more", list]]);
+
+  changes.length = 0;
+  response = { error: { code: "badtoken" } };
+  await assert.rejects(removePageFromList({}, url, token, list), { code: "badtoken" });
+  await assert.rejects(removePageFromList({}, url, token, { default: true }), /pageNotSaved/);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(changes, []);
+});
+
+test("removal from the default list article view keeps entry-ID deletion", async () => {
+  const entry = { id: 123 };
+  const other = { id: 456 };
+  const url = new URL("https://en.wikipedia.org");
+  const globals = {
+    URLSearchParams,
+    fetch: async (requestUrl, options) => {
+      assert.equal(new URL(requestUrl).searchParams.get("command"), "deleteentry");
+      assert.deepEqual(Object.fromEntries(options.body), { entry: "123", token: "csrf" });
+      return { status: 200, text: async () => '{"deleteentry":{"result":"Success"}}' };
+    },
+    currentListEntries: [entry, other],
+    updateListSize: (id, delta) => assert.deepEqual([id, delta], [42, -1]),
+    getFilteredListEntries: () => globals.currentListEntries,
+    renderReadingListEntries: entries => assert.equal(entries.map(item => item.id).join(","), "456"),
+    refreshSavedListStatuses: async () => {}
+  };
+  const { removeEntryFromList } = popupFunctions([
+    "readingListDeleteEntryUrlForOrigin", "parseReadingListsApiResponse", "deleteEntry", "removeEntryFromList"
+  ], globals);
+  await removeEntryFromList(url, "csrf", entry, { id: 42, default: true });
 });
 
 test("article titles decode once at the URL boundary, never during display or matching", () => {
