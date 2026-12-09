@@ -22,6 +22,9 @@ on:
 permissions:
   contents: read
 
+env:
+  STORE_ARTIFACT_NAME: store-packages-${{ inputs.tag }}
+
 jobs:
   build:
     if: github.ref == 'refs/heads/master'
@@ -42,7 +45,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: store-packages
+          name: ${{ env.STORE_ARTIFACT_NAME }}
           path: store-packages/
           if-no-files-found: error
           retention-days: 14
@@ -69,7 +72,7 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: store-packages
+          name: ${{ env.STORE_ARTIFACT_NAME }}
           path: store-packages
       - id: chrome-auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -111,7 +114,7 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: store-packages
+          name: ${{ env.STORE_ARTIFACT_NAME }}
           path: store-packages
       - run: node scripts/store-release.mjs upload "$RELEASE_TAG" store-packages "$STORE"
         env:
