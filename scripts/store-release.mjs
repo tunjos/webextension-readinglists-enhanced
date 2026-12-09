@@ -41,7 +41,6 @@ function releaseCommit(tag) {
 }
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
-const packageName = (store, tag) => `reading-lists-${store}-${tag}.zip`;
 const readJson = file => JSON.parse(readFileSync(file, "utf8"));
 
 function checkPackage(archive, store, manifest, source) {
@@ -87,9 +86,10 @@ function build(tag, commit, output) {
     for (const store of stores) {
       const matches = archives.filter(name => name.endsWith(`_${store}_${tag}.zip`));
       requireThat(matches.length === 1, `Expected exactly one ${store} ZIP for ${tag}`);
-      const archive = join(source, "dist", matches[0]);
+      const [filename] = matches;
+      const archive = join(source, "dist", filename);
       checkPackage(archive, store, manifest, source);
-      packages[store] = { filename: packageName(store, tag), sha256: sha256(readFileSync(archive)), archive };
+      packages[store] = { filename, sha256: sha256(readFileSync(archive)), archive };
     }
 
     const firefox = join(tmp, "firefox");
@@ -120,10 +120,15 @@ async function upload(tag, commit, output, selectedStores) {
   const receipt = readJson(join(output, "release.json"));
   requireThat(receipt.tag === tag && receipt.commit === commit, "Build receipt does not match the release tag");
   const uploads = selectedStores.map(store => {
-    const filename = packageName(store, tag);
+    const entry = receipt.packages?.[store];
+    const filename = entry?.filename;
+    // Accept the short filenames used by earlier build receipts.
+    requireThat(typeof filename === "string" && !/[/\\\x00-\x1f]/.test(filename) &&
+      (filename.endsWith(`_${store}_${tag}.zip`) || filename === `reading-lists-${store}-${tag}.zip`),
+    `Invalid ${store} ZIP filename in the build receipt`);
     const file = readFileSync(join(output, filename));
     const hash = sha256(file);
-    requireThat(receipt.packages?.[store]?.filename === filename && receipt.packages[store].sha256 === hash,
+    requireThat(entry.sha256 === hash,
       `The ${store} ZIP does not match the build receipt`);
     return { store, filename, file, hash };
   });
