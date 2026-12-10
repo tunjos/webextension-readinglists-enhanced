@@ -71,7 +71,10 @@ See [GitHub's environment setup guide](https://docs.github.com/en/actions/how-to
 
 ## Chrome service account
 
-Enable the Chrome Web Store API in Google Cloud. Create a dedicated service account and link its email in the Chrome Web Store Developer Dashboard under **Account**. Google allows one linked service account per publisher. Do not create a JSON key. [Chrome service account setup](https://developer.chrome.com/docs/webstore/service-accounts)
+1. Enable the **Chrome Web Store API** in Google Cloud and create a dedicated service account. Do not create a JSON key.
+2. In the **Chrome Web Store Developer Dashboard**, select the publisher that owns the extension and open **Settings**. Add the full service account email in the service account section and save. Google allows one linked service account per publisher.
+
+Link the account in the Web Store dashboard before trying a live upload. The Google Cloud IAM grant lets GitHub mint a token, but it does not grant access to the publisher's listings. [Chrome service account setup](https://developer.chrome.com/docs/webstore/service-accounts)
 
 ### GitHub Actions
 
