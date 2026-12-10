@@ -131,6 +131,36 @@ test("validation failures are reported without exposing API response bodies", as
   api.verify();
 });
 
+test("Chrome reports the pre-upload status failure and an allowlisted Google API hint", async () => {
+  const api = mock([(url, options) => {
+    assert.match(url.pathname, /:fetchStatus$/);
+    assert.equal(options.method, undefined);
+    return Response.json({
+      error: { message: "private", details: [{ reason: "SERVICE_DISABLED", metadata: { secret: "private" } }] }
+    }, { status: 403 });
+  }]);
+  const result = await uploadStore("chrome", { ...args, ...api });
+  assert.equal(result.status, "failed");
+  assert.equal(result.operation, undefined);
+  assert.match(result.message, /Chrome status check before upload returned HTTP 403.*Enable the Chrome Web Store API/);
+  assert.doesNotMatch(JSON.stringify(result), /private/);
+  api.verify();
+});
+
+test("Firefox reports an authentication failure before an upload ID is returned", async () => {
+  const api = mock([(url, options) => {
+    assert.equal(url.pathname, "/api/v5/addons/upload/");
+    assert.equal(options.method, "POST");
+    return Response.json({ detail: "private" }, { status: 401 });
+  }]);
+  const result = await uploadStore("firefox", { ...args, ...api });
+  assert.equal(result.status, "failed");
+  assert.equal(result.operation, undefined);
+  assert.match(result.message, /Firefox package upload returned HTTP 401.*AMO_API_KEY and AMO_API_SECRET/);
+  assert.doesNotMatch(JSON.stringify(result), /private/);
+  api.verify();
+});
+
 test("an uncertain upload is not retried and a polling timeout retains the operation ID", async () => {
   let posts = 0;
   const uncertain = await uploadStore("edge", { ...args, fetcher: async () => {

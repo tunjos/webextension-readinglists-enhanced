@@ -150,6 +150,8 @@ The subshell keeps the token out of your parent shell. If you set up the old use
 
 ## Review and retry
 
+- **Chrome HTTP 403 before upload:** If the Google authentication step succeeded, check that the Chrome Web Store API is enabled in the service account's Google Cloud project. In the Chrome Web Store dashboard, confirm the linked service account email and the publisher and item IDs are for the same publisher. A minted access token does not itself grant access to the listing.
+- **Firefox HTTP 401 on package upload:** In `store-firefox`, check that `AMO_API_KEY` and `AMO_API_SECRET` are a current matching pair from the [AMO API Credentials page](https://addons.mozilla.org/en-US/developers/addon/api/key/). Enter the raw values without quotes or whitespace. Use credentials from an author of the listing. `AMO_ADDON` is only used in the validation request after upload and cannot fix a 401 during package upload.
 - **Chrome:** Confirm the uploaded package and version in the developer dashboard, then submit for review there.
 - **Firefox:** Validation yields an upload ID but creates no listed version. Use the exact validated Firefox ZIP to submit a new version of the existing add-on in AMO. Include source and build instructions if required. [Mozilla source submission guidance](https://extensionworkshop.com/documentation/publish/source-code-submission/)
 - **Edge:** Verify the draft package in Partner Center, complete any required listing fields, then submit for certification there.

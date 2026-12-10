@@ -51,6 +51,7 @@ jobs:
           retention-days: 14
 
   upload-chrome:
+    name: Upload (chrome)
     if: github.ref == 'refs/heads/master' && !inputs.dry_run && (inputs.store == 'all' || inputs.store == 'chrome')
     needs: build
     runs-on: ubuntu-24.04
@@ -92,6 +93,7 @@ jobs:
           CHROME_ACCESS_TOKEN: ${{ steps.chrome-auth.outputs.access_token }}
 
   upload:
+    name: Upload (${{ matrix.store }})
     if: github.ref == 'refs/heads/master' && !inputs.dry_run && inputs.store != 'chrome'
     needs: build
     runs-on: ubuntu-24.04

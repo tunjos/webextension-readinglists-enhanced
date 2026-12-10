@@ -35,29 +35,48 @@ function amoToken(key, secret) {
   return `${payload}.${createHmac("sha256", secret).update(payload).digest("base64url")}`;
 }
 
+async function authenticationHint(store, response) {
+  if (store === "chrome" && response.status === 403) {
+    const { error } = await response.json().catch(() => ({})) || {};
+    const details = Array.isArray(error?.details) ? error.details : [];
+    if (details.some(detail => detail?.reason === "SERVICE_DISABLED")) {
+      return "Enable the Chrome Web Store API in the Google Cloud project used by the service account.";
+    }
+    if (details.some(detail => detail?.reason === "ACCESS_TOKEN_SCOPE_INSUFFICIENT")) {
+      return "Mint the access token with the https://www.googleapis.com/auth/chromewebstore scope.";
+    }
+    return "Check that the service account is linked to the publisher that owns CHROME_ITEM_ID, that CHROME_PUBLISHER_ID matches that publisher, and that the Chrome Web Store API is enabled.";
+  }
+  if (store === "firefox" && response.status === 401) {
+    return "AMO rejected authentication. Check that AMO_API_KEY and AMO_API_SECRET are a current matching pair in the store-firefox environment.";
+  }
+  return "";
+}
+
 export async function uploadStore(store, { file, filename, version, env = process.env,
   fetcher = fetch, wait = sleep, attempts = 30 }) {
   let operation;
 
-  async function request(url, options = {}, upload = false, json = true) {
+  async function request(step, url, options, { upload = false, json = true } = {}) {
     let response;
     try {
       response = await fetcher(url, {
         ...options, redirect: "error", signal: AbortSignal.timeout(30_000)
       });
     } catch {
-      throw new StoreError("Store request timed out or could not be completed", upload ? "unknown" : "unavailable");
+      throw new StoreError(`${step} timed out or could not be completed`, upload ? "unknown" : "unavailable");
     }
     if (!response.ok) {
       const transient = response.status === 408 || response.status === 429 || response.status >= 500;
       const status = transient ? (upload ? "unknown" : "unavailable") : "failed";
-      throw new StoreError(`Store request returned HTTP ${response.status}`, status);
+      const hint = await authenticationHint(store, response);
+      throw new StoreError(`${step} returned HTTP ${response.status}.${hint ? " " + hint : ""}`, status);
     }
     if (!json) return response;
     try {
       return await response.json();
     } catch {
-      throw new StoreError("Store returned an unreadable response", upload ? "unknown" : "unavailable");
+      throw new StoreError(`${step} returned an unreadable response`, upload ? "unknown" : "unavailable");
     }
   }
 
@@ -80,14 +99,14 @@ export async function uploadStore(store, { file, filename, version, env = proces
     const headers = { Authorization: `Bearer ${required(env, "CHROME_ACCESS_TOKEN")}` };
     const resource = `publishers/${publisher}/items/${item}`;
     const api = "https://chromewebstore.googleapis.com";
-    const status = () => request(`${api}/v2/${resource}:fetchStatus`, { headers });
-    if ((await status()).lastAsyncUploadState === "IN_PROGRESS") {
+    const status = step => request(step, `${api}/v2/${resource}:fetchStatus`, { headers });
+    if ((await status("Chrome status check before upload")).lastAsyncUploadState === "IN_PROGRESS") {
       throw new StoreError("Chrome already has an upload in progress; check the dashboard");
     }
     operation = item;
-    const result = await request(`${api}/upload/v2/${resource}:upload`, {
+    const result = await request("Chrome package upload", `${api}/upload/v2/${resource}:upload`, {
       method: "POST", headers: { ...headers, "Content-Type": "application/zip" }, body: file
-    }, true);
+    }, { upload: true });
     function uploaded(state) {
       if (state === "SUCCEEDED") return true;
       if (state === "FAILED") throw new StoreError("Chrome rejected the upload");
@@ -96,7 +115,7 @@ export async function uploadStore(store, { file, filename, version, env = proces
     }
     if (!uploaded(result?.uploadState)) {
       await poll(async () => {
-        const { lastAsyncUploadState } = await status();
+        const { lastAsyncUploadState } = await status("Chrome upload status check");
         if (!lastAsyncUploadState || lastAsyncUploadState === "NOT_FOUND") return false;
         return uploaded(lastAsyncUploadState);
       });
@@ -112,12 +131,12 @@ export async function uploadStore(store, { file, filename, version, env = proces
     const body = new FormData();
     body.set("channel", "listed");
     body.set("upload", new Blob([file], { type: "application/zip" }), filename);
-    const result = await request(api, { method: "POST", headers: headers(), body }, true);
+    const result = await request("Firefox package upload", api, { method: "POST", headers: headers(), body }, { upload: true });
     if (!amoUploadId(result?.uuid)) throw new StoreError("Firefox did not return an upload ID", "unknown");
     operation = result.uuid;
     const query = new URLSearchParams({ full_check: "true", addon });
     await poll(async () => {
-      const result = await request(`${api}${operation}/?${query}`, { headers: headers() });
+      const result = await request("Firefox upload validation", `${api}${operation}/?${query}`, { headers: headers() });
       if (result.processed !== true) return false;
       if (result.valid !== true || result.version !== version || result.submitted !== false) {
         throw new StoreError("Firefox validation failed or returned an unexpected version or submission state");
@@ -134,9 +153,9 @@ export async function uploadStore(store, { file, filename, version, env = proces
       "X-ClientID": required(env, "EDGE_CLIENT_ID")
     };
     const api = `https://api.addons.microsoftedge.microsoft.com/v1/products/${product}/submissions/draft/package`;
-    const response = await request(api, {
+    const response = await request("Edge package upload", api, {
       method: "POST", headers: { ...headers, "Content-Type": "application/zip" }, body: file
-    }, true, false);
+    }, { upload: true, json: false });
     const location = response.headers.get("location");
     const id = location?.split("/").at(-1);
     if (response.status !== 202 || !uuid.test(id)) {
@@ -144,7 +163,7 @@ export async function uploadStore(store, { file, filename, version, env = proces
     }
     operation = id;
     await poll(async () => {
-      const result = await request(`${api}/operations/${operation}`, { headers });
+      const result = await request("Edge upload status check", `${api}/operations/${operation}`, { headers });
       if (result.status === "Succeeded" && result.id === operation) return true;
       if (result.status === "Failed") throw new StoreError("Edge rejected the package");
       if (result.status === "InProgress") return false;
