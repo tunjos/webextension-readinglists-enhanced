@@ -6,9 +6,13 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { deepStrictEqual } from "node:assert/strict";
-import { stores, uploadPackages } from "./store-uploads.mjs";
+import { stores, submitFirefoxVersion, uploadPackages } from "./store-uploads.mjs";
 
-const usage = "Usage: node scripts/store-release.mjs build <tag> <new-output-dir> or upload <tag> <output-dir> [all|chrome|firefox|edge]";
+const usage = [
+  "Usage: node scripts/store-release.mjs build <tag> <new-output-dir>",
+  "       node scripts/store-release.mjs upload <tag> <output-dir> [all|chrome|firefox|edge]",
+  "       node scripts/store-release.mjs submit-firefox <tag> <upload-id>"
+].join("\n");
 const automationEnv = Object.fromEntries(
   ["HOME", "PATH", "TMPDIR", "SYSTEMROOT", "LANG"].map(key => [key, process.env[key]]).filter(([, value]) => value)
 );
@@ -137,14 +141,22 @@ async function upload(tag, commit, output, selectedStores) {
 }
 
 try {
-  const [action, tag, directory, selection = "all", ...extra] = process.argv.slice(2);
-  requireThat(["build", "upload"].includes(action) && /^\d+\.\d+\.\d+$/.test(tag) && directory && !extra.length,
-    usage);
-  requireThat(selection === "all" || (action === "upload" && stores.includes(selection)), usage);
+  const [action, tag, target, selection, ...extra] = process.argv.slice(2);
+  requireThat(["build", "upload", "submit-firefox"].includes(action) &&
+    /^\d+\.\d+\.\d+$/.test(tag) && target && !extra.length, usage);
+  requireThat(selection === undefined || (action === "upload" && ["all", ...stores].includes(selection)), usage);
   const commit = releaseCommit(tag);
-  const output = resolve(directory);
-  if (action === "build") build(tag, commit, output);
-  else await upload(tag, commit, output, selection === "all" ? stores : [selection]);
+  if (action === "submit-firefox") {
+    for (const path of ["extension/manifest.json", "package.json"]) {
+      requireThat(JSON.parse(git("show", `${commit}:${path}`)).version === tag,
+        "Release tag does not match the versions in the tagged manifest and package.json");
+    }
+    console.log(JSON.stringify(await submitFirefoxVersion({ uploadId: target, version: tag })));
+  } else if (action === "build") {
+    build(tag, commit, resolve(target));
+  } else {
+    await upload(tag, commit, resolve(target), selection && selection !== "all" ? [selection] : stores);
+  }
 } catch (err) {
   console.error(err.message);
   process.exitCode = 1;

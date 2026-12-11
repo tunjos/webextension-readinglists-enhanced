@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { uploadPackages, uploadStore } from "../scripts/store-uploads.mjs";
+import { submitFirefoxVersion, uploadPackages, uploadStore } from "../scripts/store-uploads.mjs";
 
 const item = "a".repeat(32);
 const product = "11111111-2222-3333-4444-555555555555";
@@ -195,4 +195,64 @@ test("a failed store does not prevent other stores from uploading", async () => 
   assert.equal(ok, false);
   assert.deepEqual(reports.map(({ store, status }) => [store, status]),
     [["chrome", "failed"], ["firefox", "validated"], ["edge", "validated"]]);
+});
+
+const validatedUpload = { processed: true, valid: true, submitted: false, channel: "listed", version: args.version };
+
+test("Firefox submission uses the validated upload ID without re-uploading the ZIP", async () => {
+  const uploadId = operation.replaceAll("-", "");
+  let firstToken;
+  const api = mock([
+    (url, options) => {
+      assert.equal(url.origin, "https://addons.mozilla.org");
+      assert.equal(url.pathname, `/api/v5/addons/upload/${uploadId}/`);
+      assert.equal(url.searchParams.get("full_check"), "true");
+      assert.equal(url.searchParams.get("addon"), env.AMO_ADDON);
+      assert.equal(options.method, undefined);
+      firstToken = options.headers.Authorization;
+      return Response.json(validatedUpload);
+    },
+    (url, options) => {
+      assert.equal(url.origin, "https://addons.mozilla.org");
+      assert.equal(url.pathname, `/api/v5/addons/addon/${env.AMO_ADDON}/versions/`);
+      assert.equal(options.method, "POST");
+      assert.equal(options.headers["Content-Type"], "application/json");
+      assert.match(options.headers.Authorization, /^JWT /);
+      assert.notEqual(options.headers.Authorization, firstToken);
+      assert.deepEqual(JSON.parse(options.body), { upload: uploadId });
+      return Response.json({ id: 123, version: args.version }, { status: 201 });
+    }
+  ]);
+  assert.deepEqual(await submitFirefoxVersion({ ...args, ...api, uploadId }),
+    { status: "submitted", version: args.version, uploadId, versionId: 123 });
+  api.verify();
+});
+
+test("Firefox does not submit a mismatched, unlisted, unvalidated, or already submitted upload", async () => {
+  for (const invalid of [
+    { version: "1.4.0" }, { channel: "unlisted" }, { processed: false },
+    { valid: false }, { submitted: true }
+  ]) {
+    const api = mock([() => Response.json({ ...validatedUpload, ...invalid })]);
+    await assert.rejects(submitFirefoxVersion({ ...args, ...api, uploadId: operation }),
+      /not a validated, unsubmitted listed upload|already submitted/);
+    api.verify();
+  }
+  const api = mock([]);
+  await assert.rejects(submitFirefoxVersion({ ...args, ...api, uploadId: "../invalid" }), /Invalid Firefox upload ID/);
+  api.verify();
+});
+
+test("Firefox tells the maintainer to check AMO after an uncertain submission, without retrying", async () => {
+  const api = mock([
+    () => Response.json(validatedUpload),
+    () => Response.json({ detail: "private" }, { status: 503 })
+  ]);
+  await assert.rejects(submitFirefoxVersion({ ...args, ...api, uploadId: operation }), err => {
+    assert.equal(err.status, "unknown");
+    assert.match(err.message, /Firefox version submission returned HTTP 503.*Check Manage Versions/);
+    assert.doesNotMatch(err.message, /private/);
+    return true;
+  });
+  api.verify();
 });

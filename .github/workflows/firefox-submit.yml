@@ -1,0 +1,48 @@
+name: Submit Firefox version
+run-name: Submit Firefox ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Reviewed release tag (for example, 1.4.1)
+        required: true
+        type: string
+      upload_id:
+        description: Operation ID from the successful Firefox upload job
+        required: true
+        type: string
+      confirm_submission:
+        description: I reviewed the package and want to submit it to Mozilla
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  submit-firefox:
+    name: Submit (firefox)
+    if: github.ref == 'refs/heads/master' && inputs.confirm_submission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: browser-store-firefox
+      cancel-in-progress: false
+    environment: store-firefox
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+      - run: node scripts/store-release.mjs submit-firefox "$RELEASE_TAG" "$FIREFOX_UPLOAD_ID"
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          FIREFOX_UPLOAD_ID: ${{ inputs.upload_id }}
+          AMO_ADDON: ${{ vars.AMO_ADDON }}
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
