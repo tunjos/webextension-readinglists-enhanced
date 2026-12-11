@@ -126,6 +126,10 @@ export async function submitFirefoxVersion({ uploadId, version, env = process.en
 export async function uploadStore(store, { file, filename, version, env = process.env,
   fetcher = fetch, wait = sleep, attempts = 30 }) {
   let operation;
+  const identifiers = () => ({
+    operation,
+    ...(store === "firefox" && operation ? { uploadId: operation } : {})
+  });
   const request = storeRequest(store, fetcher);
 
   async function poll(check) {
@@ -220,12 +224,12 @@ export async function uploadStore(store, { file, filename, version, env = proces
   try {
     if (!stores.includes(store)) throw new StoreError("Unknown store");
     await { chrome, firefox, edge }[store]();
-    return { status: "validated", operation };
+    return { status: "validated", ...identifiers() };
   } catch (err) {
     // Do not log HTTP bodies or exception details that could contain credentials.
     return {
       status: err instanceof StoreError ? err.status : "unknown",
-      operation,
+      ...identifiers(),
       message: err instanceof StoreError ? err.message : "Unexpected upload error; check the store before retrying"
     };
   }

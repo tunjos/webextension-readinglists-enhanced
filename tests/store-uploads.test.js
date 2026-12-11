@@ -96,7 +96,8 @@ test("Firefox validates the listed upload against the existing add-on without cr
       return Response.json({ processed: true, valid: true, submitted: false, version: args.version });
     }
   ]);
-  assert.deepEqual(await uploadStore("firefox", { ...args, ...api }), { status: "validated", operation: uploadId });
+  assert.deepEqual(await uploadStore("firefox", { ...args, ...api }),
+    { status: "validated", operation: uploadId, uploadId });
   api.verify();
 });
 
@@ -127,6 +128,7 @@ test("validation failures are reported without exposing API response bodies", as
   const result = await uploadStore("firefox", { ...args, ...api });
   assert.equal(result.status, "failed");
   assert.equal(result.operation, operation);
+  assert.equal(result.uploadId, operation);
   assert.doesNotMatch(JSON.stringify(result), /private/);
   api.verify();
 });

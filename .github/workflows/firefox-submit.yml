@@ -9,7 +9,7 @@ on:
         required: true
         type: string
       upload_id:
-        description: Operation ID from the successful Firefox upload job
+        description: uploadId (or operation in older logs) from the successful Firefox upload job
         required: true
         type: string
       confirm_submission:

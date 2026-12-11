@@ -63,9 +63,16 @@ See [GitHub's environment setup guide](https://docs.github.com/en/actions/how-to
 
 ### Submit a reviewed Firefox upload
 
-1. Open the successful **Upload (firefox)** job. In its final JSON result, find `"status":"validated"` and copy the `operation` value. This is Mozilla's upload ID. Use the one from the same run whose Firefox ZIP and version you inspected.
-2. Go to **Actions > Submit Firefox version > Run workflow**. Select `master`, enter the same release tag and paste the upload ID. Enable **I reviewed the package and want to submit it to Mozilla** only when you are ready to submit.
-3. Check the submission result. The workflow uses the existing ZIP on Mozilla's servers and does not upload it again. A successful result gives you a `versionId`. Check **Manage Versions** in AMO for signing, review, and publication status.
+#### Find the Firefox upload ID
+
+1. In GitHub, open **Actions > Upload browser store packages** and choose the successful Firefox upload run whose ZIP and version you reviewed.
+2. Open **Upload (firefox)** and expand the step that runs `node scripts/store-release.mjs upload`.
+3. In the job log, find the JSON result with `"store":"firefox"`, `"status":"validated"`, and the version you intend to submit. Copy the value of `uploadId` without quotes. If an older log only has `operation`, use that instead. Do not use the GitHub run ID or `AMO_ADDON`.
+
+#### Run the submission workflow
+
+1. Go to **Actions > Submit Firefox version > Run workflow**. Select `master`, enter the same release tag in `tag`, and paste the Mozilla upload ID into `upload_id`. Enable **I reviewed the package and want to submit it to Mozilla** only when you are ready to submit.
+2. Check the submission result. The workflow uses the existing ZIP on Mozilla's servers and does not upload it again. A successful result gives you a `versionId`. Check **Manage Versions** in AMO for signing, review, and publication status.
 
 This creates a listed version and sends it to Mozilla. It does not save a draft for later approval or force immediate publication. The workflow checks the upload against the configured add-on and refuses an already submitted upload, an invalid upload, or a version that does not match the tag. If the result is uncertain, check AMO before retrying. If Mozilla requires source or extra submission information, use the dashboard flow with the same reviewed ZIP instead. [Mozilla's version submission API](https://mozilla.github.io/addons-server/topics/api/addons.html#version-create)
 
